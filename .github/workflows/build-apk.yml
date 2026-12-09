@@ -22,9 +22,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # GitHub's Ubuntu runner already includes Android command-line tools.
+      # Do not use setup-android here: it still attempts to install the removed
+      # legacy SDK package named "tools" on current runner images.
       - name: Install Android SDK platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
