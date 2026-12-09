@@ -22,7 +22,6 @@ import android.media.MediaMetadataRetriever;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.content.Intent;
-import android.os.Build;
 import android.media.audiofx.Equalizer;
 import android.net.Uri;
 import android.os.Build;
@@ -72,6 +71,7 @@ public class MainActivity extends Activity {
 
     private static final int MEDIA_NOTIFICATION_ID = 73;
     private static final String MEDIA_CHANNEL_ID = "aura_music_controls";
+    private static final String ACTION_NOTIFICATION_OPEN_PLAYER = "com.saaid.mp3player.NOTIFICATION_OPEN_PLAYER";
     private static final String ACTION_NOTIFICATION_PLAY_PAUSE = "com.saaid.mp3player.NOTIFICATION_PLAY_PAUSE";
     private static final String ACTION_NOTIFICATION_NEXT = "com.saaid.mp3player.NOTIFICATION_NEXT";
     private static final String ACTION_NOTIFICATION_PREVIOUS = "com.saaid.mp3player.NOTIFICATION_PREVIOUS";
@@ -202,7 +202,10 @@ public class MainActivity extends Activity {
 
     private void handleNotificationAction(String action) {
         if (action == null) return;
-        if (ACTION_NOTIFICATION_PLAY_PAUSE.equals(action)) {
+        if (ACTION_NOTIFICATION_OPEN_PLAYER.equals(action)) {
+            showPage(PAGE_PLAYER);
+            return;
+        } else if (ACTION_NOTIFICATION_PLAY_PAUSE.equals(action)) {
             togglePlayback();
         } else if (ACTION_NOTIFICATION_NEXT.equals(action)) {
             playNext();
@@ -300,12 +303,11 @@ public class MainActivity extends Activity {
         builder.setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(track.title)
                 .setContentText(detail)
-                .setSubText("AURA · OFFLINE MUSIC")
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOnlyAlertOnce(true)
                 .setOngoing(isPlaying())
                 .setAutoCancel(false)
-                .setContentIntent(notificationPendingIntent(null, 7300))
+                .setContentIntent(notificationPendingIntent(ACTION_NOTIFICATION_OPEN_PLAYER, 7300))
                 .setStyle(style)
                 .addAction(android.R.drawable.ic_media_previous, "Previous",
                         notificationPendingIntent(ACTION_NOTIFICATION_PREVIOUS, 7301))
