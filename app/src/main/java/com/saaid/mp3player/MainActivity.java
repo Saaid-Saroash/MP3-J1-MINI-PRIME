@@ -2,6 +2,10 @@ package com.saaid.mp3player;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ContentUris;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -15,6 +19,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.media.MediaMetadataRetriever;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.content.Intent;
+import android.os.Build;
 import android.media.audiofx.Equalizer;
 import android.net.Uri;
 import android.os.Build;
@@ -62,6 +70,12 @@ public class MainActivity extends Activity {
     private static final int CATEGORY_ARTISTS = 1;
     private static final int CATEGORY_ALBUMS = 2;
 
+    private static final int MEDIA_NOTIFICATION_ID = 73;
+    private static final String MEDIA_CHANNEL_ID = "aura_music_controls";
+    private static final String ACTION_NOTIFICATION_PLAY_PAUSE = "com.saaid.mp3player.NOTIFICATION_PLAY_PAUSE";
+    private static final String ACTION_NOTIFICATION_NEXT = "com.saaid.mp3player.NOTIFICATION_NEXT";
+    private static final String ACTION_NOTIFICATION_PREVIOUS = "com.saaid.mp3player.NOTIFICATION_PREVIOUS";
+
     private static final int BG = Color.rgb(15, 19, 31);
     private static final int PANEL_TOP = Color.rgb(43, 55, 82);
     private static final int PANEL_BOTTOM = Color.rgb(27, 37, 58);
@@ -80,6 +94,8 @@ public class MainActivity extends Activity {
     private SharedPreferences preferences;
     private MediaPlayer player;
     private Equalizer equalizer;
+    private MediaSession mediaSession;
+    private NotificationManager notificationManager;
     private Bitmap currentArtwork;
 
     private int currentIndex = -1;
@@ -129,6 +145,7 @@ public class MainActivity extends Activity {
                     // The player may be transitioning between tracks.
                 }
             }
+            if (mediaSession != null && player != null) updateMediaSessionStateOnly();
             handler.postDelayed(this, 600);
         }
     };
@@ -144,8 +161,161 @@ public class MainActivity extends Activity {
         loadSavedLists();
         setContentView(createRoot());
         showPage(PAGE_LIBRARY);
+        createMediaSession();
+        handleNotificationAction(getIntent() == null ? null : getIntent().getAction());
         handler.post(progressUpdater);
         checkStoragePermission();
+    }
+
+    private void createMediaSession() {
+        notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(
+                    MEDIA_CHANNEL_ID, "Music playback", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Playback controls for Aura music player");
+            channel.setShowBadge(false);
+            channel.setSound(null, null);
+            notificationManager.createNotificationChannel(channel);
+        }
+
+        mediaSession = new MediaSession(this, "AuraMusic");
+        mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
+                | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() {
+                if (player == null && !tracks.isEmpty()) playTrack(currentIndex < 0 ? 0 : currentIndex);
+                else if (player != null && !isPlaying()) togglePlayback();
+            }
+            @Override public void onPause() {
+                if (player != null && isPlaying()) togglePlayback();
+            }
+            @Override public void onSkipToNext() { playNext(); }
+            @Override public void onSkipToPrevious() { playPrevious(); }
+            @Override public void onSeekTo(long position) {
+                if (player != null) {
+                    try { player.seekTo((int) position); } catch (IllegalStateException ignored) { }
+                    updateMediaSession();
+                }
+            }
+        });
+    }
+
+    private void handleNotificationAction(String action) {
+        if (action == null) return;
+        if (ACTION_NOTIFICATION_PLAY_PAUSE.equals(action)) {
+            togglePlayback();
+        } else if (ACTION_NOTIFICATION_NEXT.equals(action)) {
+            playNext();
+        } else if (ACTION_NOTIFICATION_PREVIOUS.equals(action)) {
+            playPrevious();
+        }
+        showPage(PAGE_PLAYER);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleNotificationAction(intent == null ? null : intent.getAction());
+    }
+
+    private PendingIntent notificationPendingIntent(String action, int requestCode) {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.setAction(action);
+        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getActivity(this, requestCode, intent, flags);
+    }
+
+    private void updateMediaSessionStateOnly() {
+        if (mediaSession == null || player == null || currentTrack() == null) return;
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
+                | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
+                | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO;
+        long position = 0;
+        try { position = player.getCurrentPosition(); } catch (IllegalStateException ignored) { }
+        mediaSession.setPlaybackState(new PlaybackState.Builder()
+                .setActions(actions)
+                .setState(isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                        position, isPlaying() ? 1.0f : 0.0f)
+                .build());
+    }
+
+    private void updateMediaSession() {
+        if (mediaSession == null) return;
+        Track track = currentTrack();
+        if (track == null) {
+            mediaSession.setActive(false);
+            if (notificationManager != null) notificationManager.cancel(MEDIA_NOTIFICATION_ID);
+            return;
+        }
+
+        android.media.MediaMetadata metadata = new android.media.MediaMetadata.Builder()
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, track.title)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, track.artist)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ALBUM, track.album)
+                .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, track.duration)
+                .build();
+        mediaSession.setMetadata(metadata);
+
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
+                | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
+                | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO;
+        int state = isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+        long position = 0;
+        if (player != null) {
+            try { position = player.getCurrentPosition(); } catch (IllegalStateException ignored) { }
+        }
+        PlaybackState playbackState = new PlaybackState.Builder()
+                .setActions(actions)
+                .setState(state, position, isPlaying() ? 1.0f : 0.0f)
+                .build();
+        mediaSession.setPlaybackState(playbackState);
+        mediaSession.setActive(true);
+        updatePlaybackNotification();
+    }
+
+    private void updatePlaybackNotification() {
+        if (notificationManager == null || mediaSession == null) return;
+        Track track = currentTrack();
+        if (track == null) {
+            notificationManager.cancel(MEDIA_NOTIFICATION_ID);
+            return;
+        }
+
+        Notification.Builder builder;
+        if (Build.VERSION.SDK_INT >= 26) {
+            builder = new Notification.Builder(this, MEDIA_CHANNEL_ID);
+        } else {
+            builder = new Notification.Builder(this);
+        }
+
+        String detail = track.artist;
+        if (track.album != null && track.album.length() > 0) detail += " · " + track.album;
+        Notification.MediaStyle style = new Notification.MediaStyle()
+                .setMediaSession(mediaSession.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2);
+
+        builder.setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle(track.title)
+                .setContentText(detail)
+                .setSubText("AURA · OFFLINE MUSIC")
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setOngoing(isPlaying())
+                .setAutoCancel(false)
+                .setContentIntent(notificationPendingIntent(null, 7300))
+                .setStyle(style)
+                .addAction(android.R.drawable.ic_media_previous, "Previous",
+                        notificationPendingIntent(ACTION_NOTIFICATION_PREVIOUS, 7301))
+                .addAction(isPlaying() ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                        isPlaying() ? "Pause" : "Play",
+                        notificationPendingIntent(ACTION_NOTIFICATION_PLAY_PAUSE, 7302))
+                .addAction(android.R.drawable.ic_media_next, "Next",
+                        notificationPendingIntent(ACTION_NOTIFICATION_NEXT, 7303));
+
+        notificationManager.notify(MEDIA_NOTIFICATION_ID, builder.build());
     }
 
     private View createRoot() {
@@ -817,7 +987,9 @@ public class MainActivity extends Activity {
             }
             player.setOnCompletionListener(mp -> playNext());
             player.start();
+            loadCurrentArtwork();
             attachEqualizer();
+            updateMediaSession();
             refreshLibraryEntries();
             if (activePage == PAGE_PLAYER) showPage(PAGE_PLAYER);
         } catch (Exception e) {
@@ -841,6 +1013,8 @@ public class MainActivity extends Activity {
         } catch (IllegalStateException e) {
             Toast.makeText(this, "Playback is not ready yet.", Toast.LENGTH_SHORT).show();
         }
+        updateMediaSession();
+        if (playPauseButton != null) playPauseButton.setText(isPlaying() ? "Ⅱ" : "▶");
     }
 
     private boolean isPlaying() {
@@ -1051,6 +1225,12 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(progressUpdater);
         releaseEqualizer();
         releasePlayer();
+        if (mediaSession != null) {
+            try { mediaSession.setActive(false); } catch (Exception ignored) { }
+            try { mediaSession.release(); } catch (Exception ignored) { }
+            mediaSession = null;
+        }
+        if (notificationManager != null) notificationManager.cancel(MEDIA_NOTIFICATION_ID);
         if (currentArtwork != null && !currentArtwork.isRecycled()) {
             currentArtwork.recycle();
             currentArtwork = null;
