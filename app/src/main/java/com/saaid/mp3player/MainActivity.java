@@ -8,6 +8,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ContentUris;
 import android.content.SharedPreferences;
+import android.media.AudioManager;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
@@ -103,7 +104,10 @@ public class MainActivity extends Activity {
     private int quickFilter = FILTER_ALL;
     private int libraryCategory = CATEGORY_SONGS;
     private String searchQuery = "";
+    private boolean searchVisible;
+    private String equalizerError = "";
     private boolean userSeeking;
+    private boolean userVolumeSeeking;
     private boolean equalizerEnabled = true;
     private short equalizerMin;
     private short equalizerMax;
@@ -119,6 +123,8 @@ public class MainActivity extends Activity {
     private TextView playPauseButton;
     private TextView favouriteButton;
     private SeekBar playerSeekBar;
+    private SeekBar volumeSeekBar;
+    private TextView volumeValue;
     private ImageView artworkView;
     private TextView artworkFallback;
     private TextView equalizerStatus;
@@ -146,6 +152,14 @@ public class MainActivity extends Activity {
                 }
             }
             if (mediaSession != null && player != null) updateMediaSessionStateOnly();
+            if (volumeSeekBar != null && !userVolumeSeeking) {
+                AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+                int current = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+                volumeSeekBar.setProgress(current);
+                if (volumeValue != null) {
+                    volumeValue.setText(current + " / " + audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                }
+            }
             handler.postDelayed(this, 600);
         }
     };
@@ -367,7 +381,7 @@ public class MainActivity extends Activity {
         root.addView(navigation, new LinearLayout.LayoutParams(-1, dp(52)));
 
         navItems = new TextView[3];
-        String[] labels = {"LIBRARY", "PLAYER", "EQUALIZER"};
+        String[] labels = {"SONGS", "PLAYER", "EQ"};
         String[] symbols = {"▤", "♫", "☷"};
         for (int i = 0; i < labels.length; i++) {
             final int page = i;
@@ -411,62 +425,70 @@ public class MainActivity extends Activity {
 
     private View createLibraryPage() {
         LinearLayout page = pageColumn();
-        TextView heading = text("YOUR MUSIC", 17, TEXT, true);
-        heading.setLetterSpacing(0.08f);
-        page.addView(heading, new LinearLayout.LayoutParams(-1, dp(27)));
-        TextView subheading = text("Small, simple and stored on your phone", 10, MUTED, false);
-        page.addView(subheading, new LinearLayout.LayoutParams(-1, dp(19)));
 
-        EditText search = new EditText(this);
-        search.setSingleLine(true);
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        search.setTextColor(TEXT);
-        search.setHintTextColor(MUTED);
-        search.setHint("⌕   Search songs, artists, albums");
-        search.setPadding(dp(12), 0, dp(12), 0);
-        search.setBackground(round(PANEL_DARK, dp(13), LINE));
-        search.setText(searchQuery);
-        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(40));
-        searchParams.topMargin = dp(8);
-        page.addView(search, searchParams);
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                searchQuery = s.toString().trim().toLowerCase(Locale.getDefault());
-                refreshLibraryEntries();
-            }
-            @Override public void afterTextChanged(Editable s) { }
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        page.addView(top, new LinearLayout.LayoutParams(-1, dp(42)));
+
+        TextView heading = text("MUSIC", 19, TEXT, true);
+        heading.setLetterSpacing(0.13f);
+        top.addView(heading, new LinearLayout.LayoutParams(0, -1, 1));
+
+        TextView searchButton = text(searchVisible ? "×" : "⌕", 24, ACCENT, true);
+        searchButton.setGravity(Gravity.CENTER);
+        searchButton.setBackground(round(PANEL_TOP, dp(13), LINE));
+        top.addView(searchButton, new LinearLayout.LayoutParams(dp(44), dp(38)));
+        searchButton.setOnClickListener(v -> {
+            searchVisible = !searchVisible;
+            if (!searchVisible) searchQuery = "";
+            showPage(PAGE_LIBRARY);
         });
 
-        LinearLayout quickRow = new LinearLayout(this);
-        quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams quickParams = new LinearLayout.LayoutParams(-1, dp(39));
-        quickParams.topMargin = dp(7);
-        page.addView(quickRow, quickParams);
-        addQuickFilter(quickRow, "ALL MUSIC", FILTER_ALL);
-        addQuickFilter(quickRow, "FAVOURITES", FILTER_FAVOURITES);
-        addQuickFilter(quickRow, "RECENT", FILTER_RECENT);
+        if (searchVisible) {
+            EditText search = new EditText(this);
+            search.setSingleLine(true);
+            search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            search.setTextColor(TEXT);
+            search.setHintTextColor(MUTED);
+            search.setHint("Search tracks");
+            search.setPadding(dp(12), 0, dp(12), 0);
+            search.setBackground(round(PANEL_DARK, dp(12), LINE));
+            LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, dp(42));
+            searchParams.topMargin = dp(5);
+            page.addView(search, searchParams);
+            search.setText(searchQuery);
+            search.setSelection(search.getText().length());
+            search.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence text, int before, int start, int count) {
+                    searchQuery = text.toString().trim().toLowerCase(Locale.getDefault());
+                    refreshLibraryEntries();
+                }
+                @Override public void afterTextChanged(Editable text) { }
+            });
+        }
 
-        LinearLayout categoryRow = new LinearLayout(this);
-        categoryRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams categoryParams = new LinearLayout.LayoutParams(-1, dp(34));
-        categoryParams.topMargin = dp(7);
-        page.addView(categoryRow, categoryParams);
-        addCategory(categoryRow, "Songs", CATEGORY_SONGS);
-        addCategory(categoryRow, "Artists", CATEGORY_ARTISTS);
-        addCategory(categoryRow, "Albums", CATEGORY_ALBUMS);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+        tabs.setBackground(round(PANEL_DARK, dp(12), LINE));
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(40));
+        tabsParams.topMargin = dp(7);
+        page.addView(tabs, tabsParams);
+        addQuickFilter(tabs, "SONGS", FILTER_ALL);
+        addQuickFilter(tabs, "FAVOURITES", FILTER_FAVOURITES);
 
-        TextView count = text("LIBRARY", 9, MUTED, true);
+        TextView count = text(tracks.size() + " TRACKS", 9, MUTED, true);
         count.setLetterSpacing(0.12f);
         LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-1, dp(22));
-        countParams.topMargin = dp(3);
+        countParams.topMargin = dp(4);
         page.addView(count, countParams);
 
         FrameLayout listFrame = new FrameLayout(this);
         page.addView(listFrame, new LinearLayout.LayoutParams(-1, 0, 1));
         libraryList = new ListView(this);
         libraryList.setDivider(new android.graphics.drawable.ColorDrawable(LINE));
-        libraryList.setDividerHeight(1);
+        libraryList.setDividerHeight(dp(1));
         libraryList.setCacheColorHint(Color.TRANSPARENT);
         libraryList.setBackgroundColor(Color.TRANSPARENT);
         libraryList.setSelector(android.R.color.transparent);
@@ -475,49 +497,33 @@ public class MainActivity extends Activity {
         libraryList.setAdapter(libraryAdapter);
         listFrame.addView(libraryList, new FrameLayout.LayoutParams(-1, -1));
 
-        TextView empty = text("No tracks found.\nCopy MP3 files into the Music folder.", 12, MUTED, false);
+        TextView empty = text(quickFilter == FILTER_FAVOURITES
+                ? "No favourites yet" : "No tracks found", 13, MUTED, false);
         empty.setGravity(Gravity.CENTER);
         listFrame.addView(empty, new FrameLayout.LayoutParams(-1, -1));
         libraryList.setEmptyView(empty);
 
         libraryList.setOnItemClickListener((parent, view, position, id) -> {
             LibraryEntry entry = libraryAdapter.getItem(position);
-            if (entry == null) return;
-            if (entry.group) {
-                searchQuery = entry.title.toLowerCase(Locale.getDefault());
-                libraryCategory = CATEGORY_SONGS;
-                quickFilter = FILTER_ALL;
-                showPage(PAGE_LIBRARY);
-            } else {
-                playTrack(entry.trackIndex);
-                showPage(PAGE_PLAYER);
-            }
+            if (entry == null || entry.group) return;
+            // Keep the song list visible while playback starts, like a dedicated MP3 player.
+            playTrack(entry.trackIndex);
         });
         refreshLibraryEntries();
         return page;
     }
 
     private void addQuickFilter(LinearLayout row, String label, int filter) {
-        TextView chip = text(label, 8, quickFilter == filter ? ACCENT : MUTED, true);
+        TextView chip = text(label, 10, quickFilter == filter ? ACCENT : MUTED, true);
         chip.setGravity(Gravity.CENTER);
         chip.setSingleLine(true);
-        chip.setBackground(round(quickFilter == filter ? PANEL_TOP : PANEL_DARK,
-                dp(10), quickFilter == filter ? ACCENT : LINE));
+        chip.setBackground(round(quickFilter == filter ? PANEL_TOP : Color.TRANSPARENT,
+                dp(9), quickFilter == filter ? ACCENT : Color.TRANSPARENT));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
-        params.setMargins(dp(2), 0, dp(2), 0);
+        params.setMargins(dp(2), dp(1), dp(2), dp(1));
         row.addView(chip, params);
         chip.setOnClickListener(v -> {
             quickFilter = filter;
-            showPage(PAGE_LIBRARY);
-        });
-    }
-
-    private void addCategory(LinearLayout row, String label, int category) {
-        TextView tab = text(label, 11, libraryCategory == category ? ACCENT : MUTED, true);
-        tab.setGravity(Gravity.CENTER);
-        row.addView(tab, new LinearLayout.LayoutParams(0, -1, 1));
-        tab.setOnClickListener(v -> {
-            libraryCategory = category;
             showPage(PAGE_LIBRARY);
         });
     }
@@ -526,26 +532,11 @@ public class MainActivity extends Activity {
         if (libraryAdapter == null) return;
         ArrayList<LibraryEntry> entries = new ArrayList<>();
         String query = searchQuery == null ? "" : searchQuery;
-        if (libraryCategory == CATEGORY_SONGS) {
-            for (int i = 0; i < tracks.size(); i++) {
-                Track track = tracks.get(i);
-                if (matchesFilter(track) && matchesQuery(track, query)) {
-                    entries.add(new LibraryEntry(track.title, track.artist + "  ·  " + track.album,
-                            i, false, 1));
-                }
-            }
-        } else {
-            LinkedHashMap<String, Integer> grouped = new LinkedHashMap<>();
-            for (Track track : tracks) {
-                if (!matchesFilter(track) || !matchesQuery(track, query)) continue;
-                String name = libraryCategory == CATEGORY_ARTISTS ? track.artist : track.album;
-                if (name == null || name.trim().length() == 0) name = "Unknown";
-                Integer old = grouped.get(name);
-                grouped.put(name, old == null ? 1 : old + 1);
-            }
-            for (Map.Entry<String, Integer> item : grouped.entrySet()) {
-                entries.add(new LibraryEntry(item.getKey(), item.getValue() + " tracks",
-                        -1, true, item.getValue()));
+        for (int i = 0; i < tracks.size(); i++) {
+            Track track = tracks.get(i);
+            if (matchesFilter(track) && matchesQuery(track, query)) {
+                entries.add(new LibraryEntry(track.title,
+                        track.artist + "  ·  " + track.album, i, false, 1));
             }
         }
         libraryAdapter.setEntries(entries);
@@ -553,7 +544,6 @@ public class MainActivity extends Activity {
 
     private boolean matchesFilter(Track track) {
         if (quickFilter == FILTER_FAVOURITES) return favouriteIds.contains(track.id);
-        if (quickFilter == FILTER_RECENT) return recentIds.contains(track.id);
         return true;
     }
 
@@ -610,8 +600,8 @@ public class MainActivity extends Activity {
         playerSeekBar = new SeekBar(this);
         playerSeekBar.setMax(1000);
         playerSeekBar.setProgress(0);
-        tintSeekBar(playerSeekBar);
-        LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(-1, dp(30));
+        styleThickSeekBar(playerSeekBar, 8);
+        LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(-1, dp(38));
         seekParams.topMargin = dp(8);
         page.addView(playerSeekBar, seekParams);
         playerSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -635,6 +625,36 @@ public class MainActivity extends Activity {
         durationView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         times.addView(durationView, new LinearLayout.LayoutParams(0, dp(16), 1));
         page.addView(times);
+
+        LinearLayout volumeHeader = new LinearLayout(this);
+        volumeHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams volumeHeaderParams = new LinearLayout.LayoutParams(-1, dp(20));
+        volumeHeaderParams.topMargin = dp(5);
+        page.addView(volumeHeader, volumeHeaderParams);
+        TextView volumeLabel = text("VOLUME", 9, MUTED, true);
+        volumeLabel.setLetterSpacing(0.12f);
+        volumeHeader.addView(volumeLabel, new LinearLayout.LayoutParams(0, -1, 1));
+        AudioManager audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        int maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+        volumeValue = text(currentVolume + " / " + maxVolume, 9, ACCENT, true);
+        volumeHeader.addView(volumeValue);
+
+        volumeSeekBar = new SeekBar(this);
+        volumeSeekBar.setMax(Math.max(1, maxVolume));
+        volumeSeekBar.setProgress(currentVolume);
+        styleThickSeekBar(volumeSeekBar, 8);
+        page.addView(volumeSeekBar, new LinearLayout.LayoutParams(-1, dp(34)));
+        volumeSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0);
+                    volumeValue.setText(progress + " / " + maxVolume);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { userVolumeSeeking = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) { userVolumeSeeking = false; }
+        });
 
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER);
@@ -792,8 +812,13 @@ public class MainActivity extends Activity {
         if (equalizerBands == null) return;
         equalizerBands.removeAllViews();
         if (equalizer == null || equalizerBandCount == 0) {
-            TextView unavailable = text("EQUALIZER AVAILABLE WHEN MUSIC IS PLAYING", 9, MUTED, true);
+            String message = player == null
+                    ? "PLAY A TRACK TO ENABLE THE EQUALIZER"
+                    : (equalizerError.length() > 0 ? "EQUALIZER UNAVAILABLE: " + equalizerError
+                    : "THIS PHONE DOES NOT EXPOSE AN EQUALIZER");
+            TextView unavailable = text(message, 9, MUTED, true);
             unavailable.setGravity(Gravity.CENTER);
+            unavailable.setPadding(dp(12), 0, dp(12), 0);
             equalizerBands.addView(unavailable, new LinearLayout.LayoutParams(-1, -1));
             return;
         }
@@ -808,7 +833,8 @@ public class MainActivity extends Activity {
             VerticalSeekBar slider = new VerticalSeekBar(this);
             slider.setMax(100);
             tintSeekBar(slider);
-            LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(dp(34), dp(132));
+            styleThickSeekBar(slider, 7);
+            LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(dp(40), dp(142));
             sliderParams.gravity = Gravity.CENTER;
             column.addView(slider, sliderParams);
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -891,9 +917,11 @@ public class MainActivity extends Activity {
             equalizerBandCount = equalizer.getNumberOfBands();
             selectedPreset = -1;
         } catch (Exception e) {
+            equalizerError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             releaseEqualizer();
             equalizerBandCount = 0;
         }
+        if (equalizer != null) equalizerError = "";
         if (activePage == PAGE_EQUALIZER) showPage(PAGE_EQUALIZER);
     }
 
@@ -1207,6 +1235,28 @@ public class MainActivity extends Activity {
         return drawable;
     }
 
+    private void styleThickSeekBar(SeekBar bar, int thicknessDp) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(LINE);
+        background.setCornerRadius(dp(thicknessDp));
+
+        GradientDrawable progress = new GradientDrawable();
+        progress.setColor(ACCENT);
+        progress.setCornerRadius(dp(thicknessDp));
+
+        android.graphics.drawable.ClipDrawable clipped = new android.graphics.drawable.ClipDrawable(
+                progress, Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable layers =
+                new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{background, clipped});
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+        bar.setProgressDrawable(layers);
+        bar.setThumbTintList(ColorStateList.valueOf(TEXT));
+        bar.setMinimumHeight(dp(thicknessDp + 12));
+        bar.setPadding(dp(4), dp(3), dp(4), dp(3));
+    }
+
     private void tintSeekBar(SeekBar bar) {
         bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
         bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
@@ -1274,26 +1324,26 @@ public class MainActivity extends Activity {
             } else {
                 row = new LinearLayout(MainActivity.this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(5), dp(5), dp(5), dp(5));
-                symbol = text("♫", 17, ACCENT, true);
+                row.setPadding(dp(7), dp(7), dp(7), dp(7));
+                symbol = text("♫", 22, ACCENT, true);
                 symbol.setGravity(Gravity.CENTER);
-                symbol.setBackground(round(PANEL_TOP, dp(11), LINE));
-                row.addView(symbol, new LinearLayout.LayoutParams(dp(38), dp(38)));
+                symbol.setBackground(round(PANEL_TOP, dp(13), LINE));
+                row.addView(symbol, new LinearLayout.LayoutParams(dp(48), dp(48)));
                 labels = new LinearLayout(MainActivity.this);
                 labels.setOrientation(LinearLayout.VERTICAL);
                 labels.setPadding(dp(9), 0, dp(4), 0);
                 row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-                title = text("", 11, TEXT, true);
+                title = text("", 14, TEXT, true);
                 title.setSingleLine(true);
                 title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                subtitle = text("", 9, MUTED, false);
+                subtitle = text("", 10, MUTED, false);
                 subtitle.setSingleLine(true);
                 subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                labels.addView(title, new LinearLayout.LayoutParams(-1, dp(19)));
-                labels.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(16)));
+                labels.addView(title, new LinearLayout.LayoutParams(-1, dp(25)));
+                labels.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(19)));
                 trailing = text("›", 18, MUTED, true);
                 trailing.setGravity(Gravity.CENTER);
-                row.addView(trailing, new LinearLayout.LayoutParams(dp(22), dp(38)));
+                row.addView(trailing, new LinearLayout.LayoutParams(dp(26), dp(48)));
             }
             LibraryEntry entry = getItem(position);
             symbol.setText(entry.group ? "♪" : "♫");
@@ -1370,7 +1420,7 @@ public class MainActivity extends Activity {
             if (event.getAction() == MotionEvent.ACTION_DOWN
                     || event.getAction() == MotionEvent.ACTION_MOVE
                     || event.getAction() == MotionEvent.ACTION_UP) {
-                int progress = getMax() - (int) (getMax() * event.getY() / Math.max(1, getHeight()));
+                int progress = getMax() - (int) (getMax() * event.getX() / Math.max(1, getWidth()));
                 setProgress(Math.max(0, Math.min(getMax(), progress)));
                 if (event.getAction() == MotionEvent.ACTION_UP) performClick();
                 return true;
