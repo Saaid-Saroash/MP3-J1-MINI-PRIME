@@ -1073,12 +1073,16 @@ public class MainActivity extends Activity {
 
     private void toggleFavourite() {
         Track track = currentTrack();
-        if (track == null) return;
-        if (favouriteIds.contains(track.id)) favouriteIds.remove(track.id);
-        else favouriteIds.add(track.id);
+        if (track != null) toggleFavouriteForTrack(track.id);
+    }
+
+    private void toggleFavouriteForTrack(long trackId) {
+        if (favouriteIds.contains(trackId)) favouriteIds.remove(trackId);
+        else favouriteIds.add(trackId);
         saveSavedLists();
-        if (favouriteButton != null) {
-            favouriteButton.setText(favouriteIds.contains(track.id) ? "★" : "☆");
+        Track track = currentTrack();
+        if (track != null && track.id == trackId && favouriteButton != null) {
+            favouriteButton.setText(favouriteIds.contains(trackId) ? "★" : "☆");
         }
         refreshLibraryEntries();
     }
@@ -1349,7 +1353,17 @@ public class MainActivity extends Activity {
             symbol.setText(entry.group ? "♪" : "♫");
             title.setText(entry.title);
             subtitle.setText(entry.subtitle);
-            trailing.setText(entry.group ? String.valueOf(entry.count) : "›");
+            if (entry.group) {
+                trailing.setText(String.valueOf(entry.count));
+                trailing.setTextColor(MUTED);
+                trailing.setOnClickListener(null);
+            } else {
+                Track track = tracks.get(entry.trackIndex);
+                boolean favourite = favouriteIds.contains(track.id);
+                trailing.setText(favourite ? "★" : "☆");
+                trailing.setTextColor(favourite ? ACCENT : MUTED);
+                trailing.setOnClickListener(v -> toggleFavouriteForTrack(track.id));
+            }
             if (!entry.group && currentIndex == entry.trackIndex) {
                 title.setTextColor(ACCENT);
                 symbol.setTextColor(ACCENT);
