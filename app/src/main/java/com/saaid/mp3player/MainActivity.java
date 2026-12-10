@@ -70,6 +70,8 @@ public class MainActivity extends Activity {
     private static final int CATEGORY_ARTISTS = 1;
     private static final int CATEGORY_ALBUMS = 2;
 
+    private static volatile MainActivity activeInstance;
+
     private static final int MEDIA_NOTIFICATION_ID = 73;
     private static final String MEDIA_CHANNEL_ID = "aura_music_controls";
     private static final String ACTION_NOTIFICATION_OPEN_PLAYER = "com.saaid.mp3player.NOTIFICATION_OPEN_PLAYER";
@@ -77,15 +79,15 @@ public class MainActivity extends Activity {
     private static final String ACTION_NOTIFICATION_NEXT = "com.saaid.mp3player.NOTIFICATION_NEXT";
     private static final String ACTION_NOTIFICATION_PREVIOUS = "com.saaid.mp3player.NOTIFICATION_PREVIOUS";
 
-    private static final int BG = Color.rgb(15, 19, 31);
-    private static final int PANEL_TOP = Color.rgb(43, 55, 82);
-    private static final int PANEL_BOTTOM = Color.rgb(27, 37, 58);
-    private static final int PANEL_DARK = Color.rgb(20, 28, 44);
-    private static final int TEXT = Color.rgb(242, 245, 250);
-    private static final int MUTED = Color.rgb(155, 169, 190);
-    private static final int ACCENT = Color.rgb(107, 220, 211);
-    private static final int PURPLE = Color.rgb(139, 133, 224);
-    private static final int LINE = Color.rgb(64, 78, 108);
+    private static final int BG = Color.rgb(8, 8, 8);
+    private static final int PANEL_TOP = Color.rgb(62, 62, 62);
+    private static final int PANEL_BOTTOM = Color.rgb(38, 38, 38);
+    private static final int PANEL_DARK = Color.rgb(22, 22, 22);
+    private static final int TEXT = Color.rgb(248, 248, 248);
+    private static final int MUTED = Color.rgb(165, 165, 165);
+    private static final int ACCENT = Color.rgb(255, 255, 255);
+    private static final int PURPLE = Color.rgb(205, 205, 205);
+    private static final int LINE = Color.rgb(82, 82, 82);
 
     private final ArrayList<Track> tracks = new ArrayList<>();
     private final ArrayList<Long> recentIds = new ArrayList<>();
@@ -167,6 +169,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        activeInstance = this;
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -218,7 +221,6 @@ public class MainActivity extends Activity {
         if (action == null) return;
         if (ACTION_NOTIFICATION_OPEN_PLAYER.equals(action)) {
             showPage(PAGE_PLAYER);
-            return;
         } else if (ACTION_NOTIFICATION_PLAY_PAUSE.equals(action)) {
             togglePlayback();
         } else if (ACTION_NOTIFICATION_NEXT.equals(action)) {
@@ -226,7 +228,12 @@ public class MainActivity extends Activity {
         } else if (ACTION_NOTIFICATION_PREVIOUS.equals(action)) {
             playPrevious();
         }
-        showPage(PAGE_PLAYER);
+    }
+
+    static void dispatchNotificationAction(String action) {
+        final MainActivity activity = activeInstance;
+        if (activity == null || action == null) return;
+        activity.runOnUiThread(() -> activity.handleNotificationAction(action));
     }
 
     @Override
@@ -243,6 +250,23 @@ public class MainActivity extends Activity {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         return PendingIntent.getActivity(this, requestCode, intent, flags);
+    }
+
+    private PendingIntent notificationActionPendingIntent(String action, int requestCode) {
+        Intent intent = new Intent(this, MediaNotificationReceiver.class);
+        intent.setAction(action);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(this, requestCode, intent, flags);
+    }
+
+    private Bitmap notificationThumbnail() {
+        if (currentArtwork == null || currentArtwork.isRecycled()) return null;
+        try {
+            return Bitmap.createScaledBitmap(currentArtwork, 64, 64, true);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private void updateMediaSessionStateOnly() {
@@ -322,14 +346,15 @@ public class MainActivity extends Activity {
                 .setOngoing(isPlaying())
                 .setAutoCancel(false)
                 .setContentIntent(notificationPendingIntent(ACTION_NOTIFICATION_OPEN_PLAYER, 7300))
+                .setLargeIcon(notificationThumbnail())
                 .setStyle(style)
                 .addAction(android.R.drawable.ic_media_previous, "Previous",
-                        notificationPendingIntent(ACTION_NOTIFICATION_PREVIOUS, 7301))
+                        notificationActionPendingIntent(ACTION_NOTIFICATION_PREVIOUS, 7301))
                 .addAction(isPlaying() ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
                         isPlaying() ? "Pause" : "Play",
-                        notificationPendingIntent(ACTION_NOTIFICATION_PLAY_PAUSE, 7302))
+                        notificationActionPendingIntent(ACTION_NOTIFICATION_PLAY_PAUSE, 7302))
                 .addAction(android.R.drawable.ic_media_next, "Next",
-                        notificationPendingIntent(ACTION_NOTIFICATION_NEXT, 7303));
+                        notificationActionPendingIntent(ACTION_NOTIFICATION_NEXT, 7303));
 
         notificationManager.notify(MEDIA_NOTIFICATION_ID, builder.build());
     }
@@ -338,63 +363,40 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setPadding(dp(10), dp(7), dp(10), dp(6));
+        root.setPadding(dp(9), dp(5), dp(9), dp(5));
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), 0, dp(4), 0);
-        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(-1, dp(43));
-        root.addView(header, headerParams);
-
-        TextView logo = text("♫", 23, ACCENT, true);
-        logo.setGravity(Gravity.CENTER);
-        logo.setBackground(round(PANEL_TOP, dp(13), LINE));
-        header.addView(logo, new LinearLayout.LayoutParams(dp(38), dp(36)));
-
-        LinearLayout brand = new LinearLayout(this);
-        brand.setOrientation(LinearLayout.VERTICAL);
-        brand.setPadding(dp(9), 0, 0, 0);
-        header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-
-        TextView brandName = text("AURA", 16, TEXT, true);
-        brandName.setLetterSpacing(0.14f);
-        brand.addView(brandName);
-        TextView brandTag = text("LIGHTWEIGHT MUSIC", 8, MUTED, true);
-        brandTag.setLetterSpacing(0.12f);
-        brand.addView(brandTag);
-
-        TextView offline = text("● OFFLINE", 9, ACCENT, true);
-        offline.setPadding(dp(9), dp(6), dp(9), dp(6));
-        offline.setBackground(round(PANEL_DARK, dp(12), LINE));
-        header.addView(offline);
-
-        contentHost = new FrameLayout(this);
+        contentHost = new SwipeFrameLayout(this);
         LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(-1, 0, 1);
-        contentParams.topMargin = dp(4);
         contentParams.bottomMargin = dp(5);
         root.addView(contentHost, contentParams);
+        ((SwipeFrameLayout) contentHost).setOnSwipeListener(left -> {
+            if (activePage == PAGE_LIBRARY) {
+                quickFilter = left ? FILTER_FAVOURITES : FILTER_ALL;
+                showPage(PAGE_LIBRARY);
+            } else {
+                int nextPage = activePage + (left ? 1 : -1);
+                if (nextPage < PAGE_LIBRARY) nextPage = PAGE_EQUALIZER;
+                if (nextPage > PAGE_EQUALIZER) nextPage = PAGE_LIBRARY;
+                showPage(nextPage);
+            }
+        });
 
         LinearLayout navigation = new LinearLayout(this);
         navigation.setOrientation(LinearLayout.HORIZONTAL);
         navigation.setPadding(dp(4), dp(4), dp(4), dp(4));
-        navigation.setBackground(round(PANEL_DARK, dp(17), LINE));
-        root.addView(navigation, new LinearLayout.LayoutParams(-1, dp(52)));
+        navigation.setBackground(round(PANEL_DARK, dp(14), LINE));
+        root.addView(navigation, new LinearLayout.LayoutParams(-1, dp(48)));
 
         navItems = new TextView[3];
         String[] labels = {"SONGS", "PLAYER", "EQ"};
-        String[] symbols = {"▤", "♫", "☷"};
+        String[] symbols = {"≡", "▶", "▥"};
         for (int i = 0; i < labels.length; i++) {
             final int page = i;
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER);
-            TextView nav = text(symbols[i] + "  " + labels[i], 9, MUTED, true);
+            TextView nav = text(symbols[i] + "  " + labels[i], 10, MUTED, true);
             nav.setGravity(Gravity.CENTER);
-            nav.setPadding(dp(2), dp(7), dp(2), dp(7));
-            nav.setBackground(round(Color.TRANSPARENT, dp(12), Color.TRANSPARENT));
-            item.addView(nav, new LinearLayout.LayoutParams(-1, -1));
-            item.setOnClickListener(v -> showPage(page));
-            navigation.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
+            nav.setBackground(round(Color.TRANSPARENT, dp(10), Color.TRANSPARENT));
+            nav.setOnClickListener(v -> showPage(page));
+            navigation.addView(nav, new LinearLayout.LayoutParams(0, -1, 1));
             navItems[i] = nav;
         }
         return root;
@@ -417,9 +419,9 @@ public class MainActivity extends Activity {
         if (navItems == null) return;
         for (int i = 0; i < navItems.length; i++) {
             boolean selected = i == activePage;
-            navItems[i].setTextColor(selected ? ACCENT : MUTED);
+            navItems[i].setTextColor(selected ? TEXT : MUTED);
             navItems[i].setBackground(round(selected ? PANEL_TOP : Color.TRANSPARENT,
-                    dp(12), selected ? LINE : Color.TRANSPARENT));
+                    dp(10), selected ? LINE : Color.TRANSPARENT));
         }
     }
 
@@ -487,12 +489,12 @@ public class MainActivity extends Activity {
         FrameLayout listFrame = new FrameLayout(this);
         page.addView(listFrame, new LinearLayout.LayoutParams(-1, 0, 1));
         libraryList = new ListView(this);
-        libraryList.setDivider(new android.graphics.drawable.ColorDrawable(LINE));
-        libraryList.setDividerHeight(dp(1));
+        libraryList.setDivider(new android.graphics.drawable.ColorDrawable(BG));
+        libraryList.setDividerHeight(dp(6));
         libraryList.setCacheColorHint(Color.TRANSPARENT);
         libraryList.setBackgroundColor(Color.TRANSPARENT);
         libraryList.setSelector(android.R.color.transparent);
-        libraryList.setPadding(0, dp(2), 0, dp(2));
+        libraryList.setPadding(dp(7), dp(3), dp(7), dp(3));
         libraryAdapter = new LibraryAdapter();
         libraryList.setAdapter(libraryAdapter);
         listFrame.addView(libraryList, new FrameLayout.LayoutParams(-1, -1));
@@ -839,7 +841,7 @@ public class MainActivity extends Activity {
             column.addView(slider, sliderParams);
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                    if (!fromUser || equalizer == null) return;
+                    if (equalizer == null) return;
                     short level = (short) (equalizerMin
                             + ((equalizerMax - equalizerMin) * progress / 100));
                     try {
@@ -1314,62 +1316,59 @@ public class MainActivity extends Activity {
         public View getView(int position, View convertView, ViewGroup parent) {
             LinearLayout row;
             TextView symbol;
-            LinearLayout labels;
             TextView title;
-            TextView subtitle;
             TextView trailing;
             if (convertView instanceof LinearLayout) {
                 row = (LinearLayout) convertView;
                 symbol = (TextView) row.getChildAt(0);
-                labels = (LinearLayout) row.getChildAt(1);
-                title = (TextView) labels.getChildAt(0);
-                subtitle = (TextView) labels.getChildAt(1);
+                title = (TextView) row.getChildAt(1);
                 trailing = (TextView) row.getChildAt(2);
             } else {
                 row = new LinearLayout(MainActivity.this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(7), dp(7), dp(7), dp(7));
-                symbol = text("♫", 22, ACCENT, true);
+                row.setMinimumHeight(dp(62));
+                row.setPadding(dp(10), dp(6), dp(10), dp(6));
+                row.setBackground(round(PANEL_DARK, dp(11), LINE));
+
+                symbol = text("♫", 21, ACCENT, true);
                 symbol.setGravity(Gravity.CENTER);
-                symbol.setBackground(round(PANEL_TOP, dp(13), LINE));
-                row.addView(symbol, new LinearLayout.LayoutParams(dp(48), dp(48)));
-                labels = new LinearLayout(MainActivity.this);
-                labels.setOrientation(LinearLayout.VERTICAL);
-                labels.setPadding(dp(9), 0, dp(4), 0);
-                row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+                symbol.setBackground(round(PANEL_TOP, dp(10), LINE));
+                row.addView(symbol, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
                 title = text("", 14, TEXT, true);
                 title.setSingleLine(true);
                 title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                subtitle = text("", 10, MUTED, false);
-                subtitle.setSingleLine(true);
-                subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                labels.addView(title, new LinearLayout.LayoutParams(-1, dp(25)));
-                labels.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(19)));
-                trailing = text("›", 18, MUTED, true);
+                LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -1, 1);
+                titleParams.leftMargin = dp(11);
+                titleParams.rightMargin = dp(5);
+                row.addView(title, titleParams);
+
+                trailing = text("☆", 22, MUTED, true);
                 trailing.setGravity(Gravity.CENTER);
-                row.addView(trailing, new LinearLayout.LayoutParams(dp(26), dp(48)));
+                row.addView(trailing, new LinearLayout.LayoutParams(dp(34), dp(44)));
             }
+
             LibraryEntry entry = getItem(position);
-            symbol.setText(entry.group ? "♪" : "♫");
             title.setText(entry.title);
-            subtitle.setText(entry.subtitle);
             if (entry.group) {
+                symbol.setText("♪");
                 trailing.setText(String.valueOf(entry.count));
-                trailing.setTextColor(MUTED);
                 trailing.setOnClickListener(null);
             } else {
                 Track track = tracks.get(entry.trackIndex);
                 boolean favourite = favouriteIds.contains(track.id);
+                symbol.setText(currentIndex == entry.trackIndex ? "▶" : "♫");
                 trailing.setText(favourite ? "★" : "☆");
-                trailing.setTextColor(favourite ? ACCENT : MUTED);
+                trailing.setTextColor(favourite ? TEXT : MUTED);
                 trailing.setOnClickListener(v -> toggleFavouriteForTrack(track.id));
+                row.setOnClickListener(v -> playTrack(entry.trackIndex));
             }
             if (!entry.group && currentIndex == entry.trackIndex) {
-                title.setTextColor(ACCENT);
-                symbol.setTextColor(ACCENT);
+                title.setTextColor(TEXT);
+                symbol.setTextColor(TEXT);
             } else {
                 title.setTextColor(TEXT);
-                symbol.setTextColor(PURPLE);
+                symbol.setTextColor(MUTED);
             }
             return row;
         }
@@ -1448,4 +1447,56 @@ public class MainActivity extends Activity {
             return true;
         }
     }
+
+    private static class SwipeFrameLayout extends FrameLayout {
+        interface OnSwipeListener { void onSwipe(boolean left); }
+        private float downX;
+        private float downY;
+        private final int threshold;
+        private OnSwipeListener listener;
+
+        SwipeFrameLayout(Activity context) {
+            super(context);
+            threshold = (int) (45 * context.getResources().getDisplayMetrics().density + 0.5f);
+        }
+
+        void setOnSwipeListener(OnSwipeListener value) { listener = value; }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                downX = event.getX();
+                downY = event.getY();
+                return false;
+            }
+            if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                float dx = event.getX() - downX;
+                float dy = event.getY() - downY;
+                if (Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy) * 1.25f) {
+                    return true;
+                }
+            }
+            return super.onInterceptTouchEvent(event);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event.getAction() == MotionEvent.ACTION_UP) {
+                float dx = event.getX() - downX;
+                if (Math.abs(dx) > threshold && listener != null) {
+                    listener.onSwipe(dx < 0);
+                }
+                performClick();
+                return true;
+            }
+            return true;
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            return true;
+        }
+    }
+
 }
