@@ -263,7 +263,7 @@ public class MainActivity extends Activity {
     private Bitmap notificationThumbnail() {
         if (currentArtwork == null || currentArtwork.isRecycled()) return null;
         try {
-            return Bitmap.createScaledBitmap(currentArtwork, 64, 64, true);
+            return Bitmap.createScaledBitmap(currentArtwork, 40, 40, true);
         } catch (Exception ignored) {
             return null;
         }
@@ -333,7 +333,6 @@ public class MainActivity extends Activity {
         }
 
         String detail = track.artist;
-        if (track.album != null && track.album.length() > 0) detail += " · " + track.album;
         Notification.MediaStyle style = new Notification.MediaStyle()
                 .setMediaSession(mediaSession.getSessionToken())
                 .setShowActionsInCompactView(0, 1, 2);
@@ -341,7 +340,9 @@ public class MainActivity extends Activity {
         builder.setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(track.title)
                 .setContentText(detail)
+                .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setShowWhen(false)
                 .setOnlyAlertOnce(true)
                 .setOngoing(isPlaying())
                 .setAutoCancel(false)
@@ -836,7 +837,7 @@ public class MainActivity extends Activity {
             slider.setMax(100);
             tintSeekBar(slider);
             styleThickSeekBar(slider, 7);
-            LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(dp(40), dp(142));
+            LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(dp(142), dp(40));
             sliderParams.gravity = Gravity.CENTER;
             column.addView(slider, sliderParams);
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -1289,6 +1290,7 @@ public class MainActivity extends Activity {
             mediaSession = null;
         }
         if (notificationManager != null) notificationManager.cancel(MEDIA_NOTIFICATION_ID);
+        if (activeInstance == this) activeInstance = null;
         if (currentArtwork != null && !currentArtwork.isRecycled()) {
             currentArtwork.recycle();
             currentArtwork = null;
@@ -1433,7 +1435,7 @@ public class MainActivity extends Activity {
             if (event.getAction() == MotionEvent.ACTION_DOWN
                     || event.getAction() == MotionEvent.ACTION_MOVE
                     || event.getAction() == MotionEvent.ACTION_UP) {
-                int progress = getMax() - (int) (getMax() * event.getX() / Math.max(1, getWidth()));
+                int progress = getMax() - (int) (getMax() * event.getY() / Math.max(1, getHeight()));
                 setProgress(Math.max(0, Math.min(getMax(), progress)));
                 if (event.getAction() == MotionEvent.ACTION_UP) performClick();
                 return true;
