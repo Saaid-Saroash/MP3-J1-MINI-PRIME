@@ -115,6 +115,9 @@ public class MainActivity extends Activity {
     private short equalizerMax;
     private short equalizerBandCount;
     private int selectedPreset = -1;
+    private int savedLibraryPosition = 0;
+    private int savedLibraryTop = 0;
+    private boolean hasSavedLibraryPosition = false;
 
     private FrameLayout contentHost;
     private TextView[] navItems;
@@ -404,10 +407,30 @@ public class MainActivity extends Activity {
     }
 
     private void showPage(int page) {
+        // Save the exact list row and pixel offset before leaving the library.
+        if (activePage == PAGE_LIBRARY && libraryList != null
+                && page != PAGE_LIBRARY && libraryList.getChildCount() > 0) {
+            savedLibraryPosition = libraryList.getFirstVisiblePosition();
+            View first = libraryList.getChildAt(0);
+            savedLibraryTop = first == null ? 0 : first.getTop();
+            hasSavedLibraryPosition = true;
+        }
+
         activePage = page;
         contentHost.removeAllViews();
         if (page == PAGE_LIBRARY) {
-            contentHost.addView(createLibraryPage());
+            View libraryPage = createLibraryPage();
+            contentHost.addView(libraryPage);
+            if (hasSavedLibraryPosition) {
+                libraryList.post(() -> {
+                    if (libraryList != null && libraryAdapter != null
+                            && libraryAdapter.getCount() > 0) {
+                        int position = Math.min(savedLibraryPosition,
+                                libraryAdapter.getCount() - 1);
+                        libraryList.setSelectionFromTop(position, savedLibraryTop);
+                    }
+                });
+            }
         } else if (page == PAGE_PLAYER) {
             contentHost.addView(createPlayerPage());
         } else {
@@ -1328,26 +1351,26 @@ public class MainActivity extends Activity {
             } else {
                 row = new LinearLayout(MainActivity.this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setMinimumHeight(dp(62));
-                row.setPadding(dp(10), dp(6), dp(10), dp(6));
+                row.setMinimumHeight(dp(46));
+                row.setPadding(dp(8), dp(3), dp(8), dp(3));
                 row.setBackground(round(PANEL_DARK, dp(11), LINE));
 
-                symbol = text("♫", 21, ACCENT, true);
+                symbol = text("♫", 18, ACCENT, true);
                 symbol.setGravity(Gravity.CENTER);
-                symbol.setBackground(round(PANEL_TOP, dp(10), LINE));
-                row.addView(symbol, new LinearLayout.LayoutParams(dp(42), dp(42)));
+                symbol.setBackground(round(PANEL_TOP, dp(9), LINE));
+                row.addView(symbol, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
-                title = text("", 14, TEXT, true);
+                title = text("", 13, TEXT, true);
                 title.setSingleLine(true);
                 title.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -1, 1);
-                titleParams.leftMargin = dp(11);
-                titleParams.rightMargin = dp(5);
+                titleParams.leftMargin = dp(9);
+                titleParams.rightMargin = dp(4);
                 row.addView(title, titleParams);
 
-                trailing = text("☆", 22, MUTED, true);
+                trailing = text("☆", 19, MUTED, true);
                 trailing.setGravity(Gravity.CENTER);
-                row.addView(trailing, new LinearLayout.LayoutParams(dp(34), dp(44)));
+                row.addView(trailing, new LinearLayout.LayoutParams(dp(30), dp(36)));
             }
 
             LibraryEntry entry = getItem(position);
